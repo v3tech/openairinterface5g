@@ -35,6 +35,8 @@
 #include "openair2/E3AP/service_models/l1_kpm_sm/l1_kpm_sm.h"
 #endif // E3_AGENT
 
+#include "isac_srs.h"
+
 //#define DEBUG_RXDATA
 //#define SRS_IND_DEBUG
 
@@ -861,6 +863,9 @@ nr_srs_info_t nr_srs_rx_procedures(PHY_VARS_gNB *gNB,
                                      srs_ls_estimated_channel[ant_rx_ind][p_ind],
                                      &ls_peak,
                                      &delay_aux);
+        if (isac_ul && gNB->Mod_id == 0 && ant_rx_ind == 0 && p_ind == 0 && ofdm_symbol_size == 4096)
+          export_isac_ul(frame_rx, slot_rx, frame_parms->first_carrier_offset, srs_pdu, &nr_srs_info,
+                         srs_ls_estimated_channel[0][0], srs_generated_signal[0]);
         if (delay_aux.delay_max_val > delay.delay_max_val)
           delay = delay_aux;
       }

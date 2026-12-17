@@ -1,0 +1,12 @@
+__pycache__/
+*.so
+*.npz
+*.npy
+*.iq
+*.log
+*.dat
+*.json
+*.jsonl
+*.conf
+.isac-build.*/
+!build-iq.sh

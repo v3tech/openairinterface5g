@@ -436,6 +436,10 @@ static int collect_dl_candidates(nr_cell_sched_t *cell,
                                  slot_t slot)
 {
   int n = 0;
+  // Only a single connected UE may consume idle bandwidth. With more UEs
+  // leave the existing PF/TA/retx policies completely unchanged.
+  const bool allow_idle = cell->force_dl_schedule && get_num_connected_ue(UEs) == 1
+                          && !get_softmodem_params()->phy_test && !get_softmodem_params()->do_ra;
   const frame_structure_t *fs = &cell->frame_structure;
   const float dl_slots_per_s = (float)get_dl_slots_per_period(fs) / fs->numb_slots_period * fs->numb_slots_frame * 100;
 
@@ -450,11 +454,17 @@ static int collect_dl_candidates(nr_cell_sched_t *cell,
     float instant_bps = (float)stats->current_bytes * 8.0f * dl_slots_per_s;
     UE->dl_thr_ue = (1 - 0.01f) * UE->dl_thr_ue + 0.01f * instant_bps;
     UE->dl_thr_ue_display = (1 - 0.001f) * UE->dl_thr_ue_display + 0.001f * instant_bps;
+    if (cell->force_dl_schedule) {
+      UE->dl_sdu_bps = .999f * UE->dl_sdu_bps + .001f * UE->last_dl_sdu_bytes * 8.f * dl_slots_per_s;
+      UE->last_dl_sdu_bytes = 0;
+    }
     stats->current_bytes = 0;
     stats->current_rbs = 0;
 
-    if (!nr_mac_ue_is_active(UE))
+    if (!nr_mac_ue_is_active(UE)) {
+      UE->idle_dl_ready_slots = 0;
       continue;
+    }
 
     NR_UE_sched_ctrl_t *sched_ctrl = &UE->UE_sched_ctrl;
     NR_UE_DL_BWP_t *current_BWP = &UE->current_DL_BWP;
@@ -470,12 +480,14 @@ static int collect_dl_candidates(nr_cell_sched_t *cell,
     const int max_mcs = min(sched_ctrl->dl_max_mcs, min(max_mcs_table, bo->max_mcs));
 
     /* QoS / slice info — extract from first DRB for external policies */
+    bool has_drb = false;
     uint64_t fiveQI = 0;
     int lc_priority = 0;
     nssai_t nssai = {0, 0xFFFFFF};
     for (int j = 0; j < seq_arr_size(&sched_ctrl->lc_config); j++) {
       const nr_lc_config_t *c = seq_arr_at(&sched_ctrl->lc_config, j);
       if (c->lcid >= 4) {
+        has_drb |= !c->suspended;
         lc_priority = c->priority;
         nssai = c->nssai;
         for (int q = 0; q < NR_MAX_NUM_QFI; q++) {
@@ -491,6 +503,16 @@ static int collect_dl_candidates(nr_cell_sched_t *cell,
     uint16_t cqi = sched_ctrl->CSI_report.cri_ri_li_pmi_cqi_report.wb_cqi_1tb;
     uint8_t csi_ri = (current_BWP->dci_format == NR_DL_DCI_FORMAT_1_0) ? 0 : sched_ctrl->CSI_report.cri_ri_li_pmi_cqi_report.ri;
     int csi_pm_index = get_pm_index(cell, UE, current_BWP->dci_format, csi_ri + 1, cell->radio_config.pdsch_AntennaPorts.XP);
+
+    // Wait for one second of eligible DL opportunities after DRB setup
+    // or a C-RNTI change. Never hold up RLC, control or HARQ traffic.
+    const unsigned int warmup = (unsigned int)dl_slots_per_s;
+    if (!allow_idle || !has_drb || UE->reconfigCellGroup || UE->idle_dl_rnti != UE->rnti) {
+      UE->idle_dl_rnti = UE->rnti;
+      UE->idle_dl_ready_slots = 0;
+    } else if (UE->idle_dl_ready_slots < warmup) {
+      UE->idle_dl_ready_slots++;
+    }
 
     if (harq_pid >= 0) {
       /* retransmission candidate */
@@ -531,7 +553,10 @@ static int collect_dl_candidates(nr_cell_sched_t *cell,
 
       update_dlsch_buffer(frame, slot, UE);
 
-      if (!dlsch_to_schedule(sched_ctrl))
+      // Leave SRBs, user data, MAC CEs and retransmissions on their usual paths.
+      const bool normal = dlsch_to_schedule(sched_ctrl);
+      const bool idle = !normal && allow_idle && warmup > 0 && UE->idle_dl_ready_slots >= warmup;
+      if (!normal && !idle)
         continue;
 
       /* Update BLER stats; MCS adaptation is done by dl_mcs_select for all candidates. */
@@ -543,6 +568,7 @@ static int collect_dl_candidates(nr_cell_sched_t *cell,
           .rnti = UE->rnti,
           .is_retx = false,
           .retx_harq_pid = -1,
+          .idle_padding = idle,
           .pending_bytes = sched_ctrl->num_total_bytes,
           .avg_throughput = UE->dl_thr_ue,
           .bler = sched_ctrl->dl_bler_stats.bler,
@@ -863,7 +889,7 @@ static void nr_dl_schedule(gNB_MAC_INST *mac,
                       sched_pdsch.tda_info.nrOfSymbols,
                       dmrs.N_PRB_DMRS * dmrs.N_DMRS_SLOT,
                       sched_ctrl->num_total_bytes + oh,
-                      5,
+                      cand->idle_padding ? sched_pdsch.rbSize : 5,
                       sched_pdsch.rbSize,
                       &sched_pdsch.tb_size,
                       &sched_pdsch.rbSize);
@@ -1172,6 +1198,12 @@ static void generate_dl_mac_pdu(gNB_MAC_INST *mac,
       buf = bufEnd;
     }
 
+    if (UE->pcell->force_dl_schedule) {
+      UE->last_dl_sdu_bytes = dlsch_total_bytes;
+      UE->last_dl_prbs = sched_pdsch->rbSize;
+      UE->last_dl_mcs = sched_pdsch->mcs;
+      UE->idle_dl_grants += candidate->idle_padding;
+    }
     UE->mac_stats.dl.total_bytes += TBS;
     UE->mac_stats.dl.current_bytes = TBS;
     UE->mac_stats.dl.total_rbs += sched_pdsch->rbSize;

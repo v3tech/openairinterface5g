@@ -263,7 +263,11 @@ int nr_dl_proportional_fair(const nr_dl_sched_params_t *params, nr_dl_candidate_
                       &rbSize))
       continue;
 
-    COMMIT_ALLOC(params, cand, rbStart, min_rbSize, cand->sched_pdsch.mcs, n_scheduled);
+    // get_rb_alloc already excludes occupied resource elements for this TDA.
+    // Cap only the empty grant, never the MCS or size of a real data packet.
+    int grant = cand->idle_padding ? min(rbSize, params->cell->force_dl_prbs) : min_rbSize;
+    int mcs = cand->idle_padding ? min(cand->sched_pdsch.mcs, params->cell->force_dl_mcs) : cand->sched_pdsch.mcs;
+    COMMIT_ALLOC(params, cand, rbStart, grant, mcs, n_scheduled);
   }
 
   /* BW is the same across all beams, just use beam 0 */

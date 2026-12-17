@@ -893,6 +893,13 @@ typedef struct NR_UE_info {
   float ul_thr_ue;
   float dl_thr_ue;
   float ul_thr_ue_display; ///< slow EWMA for stable display (alpha=0.001)
+  uint16_t idle_dl_rnti;
+  unsigned int idle_dl_ready_slots;
+  uint64_t idle_dl_grants;
+  uint32_t last_dl_sdu_bytes;
+  float dl_sdu_bps;
+  uint16_t last_dl_prbs;
+  uint8_t last_dl_mcs;
   float dl_thr_ue_display; ///< slow EWMA for stable display (alpha=0.001)
   long pdsch_HARQ_ACK_Codebook;
   bool is_redcap;
@@ -995,6 +1002,7 @@ struct nr_dl_candidate {
   bool is_retx; ///< true = HARQ retransmission pending
   int8_t retx_harq_pid; ///< HARQ PID for retx, -1 if none
   int retx_rbSize; ///< RBs needed for retx, 0 for new tx
+  bool idle_padding; ///< empty RLC, eligible for an optional wideband MAC padding grant
   uint32_t pending_bytes; ///< total bytes waiting in RLC buffers
   uint32_t pending_bytes_per_lcid[NR_MAX_NUM_LCID]; ///< per-LCID bytes waiting in RLC buffers
   float avg_throughput; ///< EWMA goodput in bps (dl_thr_ue)
@@ -1325,6 +1333,9 @@ typedef struct nr_cell_sched_s {
   nr_mac_config_t radio_config;
 
   /// BLER control thresholds for the default MCS-adaptation policy
+  bool force_dl_schedule;
+  uint16_t force_dl_prbs;
+  uint8_t force_dl_mcs;
   NR_bler_options_t dl_bler;
   NR_bler_options_t ul_bler;
 

@@ -1840,6 +1840,11 @@ static void config_nr_mac_update_cell(nr_cell_sched_t *cell,
                                       int macrlc_np)
 {
   cell->ulsch_max_frame_inactivity = *gpd(macrlc_p, macrlc_np, MACRLC_ULSCH_MAX_FRAME_INACTIVITY)->uptr;
+  cell->force_dl_schedule = *gpd(macrlc_p, macrlc_np, MACRLC_FORCE_DL_SCHEDULE)->u8ptr;
+  cell->force_dl_prbs = *gpd(macrlc_p, macrlc_np, MACRLC_FORCE_DL_PRBS)->u16ptr;
+  cell->force_dl_mcs = *gpd(macrlc_p, macrlc_np, MACRLC_FORCE_DL_MCS)->u8ptr;
+  if (cell->force_dl_schedule)
+    LOG_I(NR_MAC, "ISAC: force_dl_schedule enabled, idle limit %u PRB MCS %u\n", cell->force_dl_prbs, cell->force_dl_mcs);
   NR_bler_options_t *dl_bler_options = &cell->dl_bler;
   dl_bler_options->upper = *gpd(macrlc_p, macrlc_np, MACRLC_DL_BLER_TARGET_UPPER)->dblptr;
   dl_bler_options->lower = *gpd(macrlc_p, macrlc_np, MACRLC_DL_BLER_TARGET_LOWER)->dblptr;

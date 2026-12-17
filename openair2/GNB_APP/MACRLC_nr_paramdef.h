@@ -37,6 +37,9 @@
 #define MACRLC_DL_BLER_TARGET_UPPER          "dl_bler_target_upper"
 #define MACRLC_DL_BLER_TARGET_LOWER          "dl_bler_target_lower"
 #define MACRLC_DL_MIN_MCS                    "dl_min_mcs"
+#define MACRLC_FORCE_DL_SCHEDULE "force_dl_schedule"
+#define MACRLC_FORCE_DL_PRBS "force_dl_prbs"
+#define MACRLC_FORCE_DL_MCS "force_dl_mcs"
 #define MACRLC_DL_MAX_MCS                    "dl_max_mcs"
 #define MACRLC_UL_BLER_TARGET_UPPER          "ul_bler_target_upper"
 #define MACRLC_UL_BLER_TARGET_LOWER          "ul_bler_target_lower"
@@ -110,6 +113,9 @@
   {MACRLC_DL_BLER_TARGET_LOWER,        HLP_MACRLC_DL_BLER_LO,    0, .dblptr=NULL, .defdblval=0.05,            TYPE_DOUBLE,  0}, \
   {MACRLC_DL_MIN_MCS,                  HLP_MACRLC_DL_MIN_MCS,    0, .u8ptr=NULL,  .defintval=0,               TYPE_UINT8,   0}, \
   {MACRLC_DL_MAX_MCS,                  HLP_MACRLC_DL_MAX_MCS,    0, .u8ptr=NULL,  .defintval=28,              TYPE_UINT8,   0}, \
+  {MACRLC_FORCE_DL_SCHEDULE, "Fill idle PDSCH after DRB setup (single UE)", PARAMFLAG_BOOL, .u8ptr=NULL, .defintval=0, TYPE_UINT8, 0}, \
+  {MACRLC_FORCE_DL_PRBS, "Maximum PRBs per padding grant", 0, .u16ptr=NULL, .defintval=273, TYPE_UINT16, 0}, \
+  {MACRLC_FORCE_DL_MCS, "Maximum MCS for padding only", 0, .u8ptr=NULL, .defintval=2, TYPE_UINT8, 0}, \
   {MACRLC_UL_BLER_TARGET_UPPER,        HLP_MACRLC_UL_BLER_UP,    0, .dblptr=NULL, .defdblval=0.15,            TYPE_DOUBLE,  0}, \
   {MACRLC_UL_BLER_TARGET_LOWER,        HLP_MACRLC_UL_BLER_LO,    0, .dblptr=NULL, .defdblval=0.05,            TYPE_DOUBLE,  0}, \
   {MACRLC_UL_MIN_MCS,                  HLP_MACRLC_UL_MIN_MCS,    0, .u8ptr=NULL,  .defintval=0,               TYPE_UINT8,   0}, \
@@ -159,6 +165,9 @@
   { .s5 = { NULL } }, \
   { .s2 = { config_check_intrange, {0, 31} } }, /* DL min MCS */ \
   { .s2 = { config_check_intrange, {0, 31} } }, /* DL max MCS */ \
+  { .s2 = { config_check_intrange, {0, 1} } }, /* force_dl_schedule */ \
+  { .s2 = { config_check_intrange, {5, 275} } }, /* force_dl_prbs */ \
+  { .s2 = { config_check_intrange, {0, 27} } }, /* force_dl_mcs */ \
   { .s5 = { NULL } }, \
   { .s5 = { NULL } }, \
   { .s2 = { config_check_intrange, {0, 31} } }, /* UL min MCS */ \

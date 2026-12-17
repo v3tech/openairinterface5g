@@ -362,6 +362,14 @@ int get_ideal_period(const nr_cell_sched_t *cell, nr_periodic_channel_t channel_
   switch (channel_type) {
     case SRS: {
       int srs_periodicities[17] = {1, 2, 4, 5, 8, 10, 16, 20, 32, 40, 64, 80, 160, 320, 640, 1280, 2560};
+      // Indoor 30 kHz TDD profile. RRC and the periodic MAC table must agree.
+      const char *slots = getenv("OAI_ISAC_SRS");
+      if (slots && getenv("OAI_ISAC_DIR") && nb_slots_per_period == 10 && get_full_ul_slots_per_period(fs) == 2) {
+        if (!strcmp(slots, "20"))
+          return 20;
+        if (!strcmp(slots, "10"))
+          return 10;
+      }
       int srs_ideal_period = nb_slots_per_period * MAX_MOBILES_PER_GNB;
       for (int i = 0; i < 17; i++) {
         if (check_periodicity(srs_periodicities[i], srs_ideal_period, fs))
@@ -893,6 +901,9 @@ static NR_SetupRelease_SRS_Config_t *get_config_srs(const NR_ServingCellConfigCo
                                                     const int minRXTXTIME,
                                                     nr_srs_type_t do_srs)
 {
+  // Additional UEs can still attach if the short sounding cycle has no free UL slot.
+  if (do_srs == PERIODIC_SRS && get_ul_slot_offset(&cell->frame_structure, uid, false) >= get_ideal_period(cell, SRS, 0))
+    return NULL;
   NR_SetupRelease_SRS_Config_t *setup_release_srs_Config = calloc_or_fail(1, sizeof(*setup_release_srs_Config));
   setup_release_srs_Config->present = NR_SetupRelease_SRS_Config_PR_setup;
   setup_release_srs_Config->choice.setup = calloc_or_fail(1, sizeof(*setup_release_srs_Config->choice.setup));

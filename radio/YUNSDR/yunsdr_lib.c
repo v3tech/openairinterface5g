@@ -14,7 +14,7 @@
 #include <string.h>
 #include <inttypes.h>
 #include <math.h>
-#include "yunsdr_api_ss.h"
+#include "isac_split.h"
 #include "common_lib.h"
 #include "common/utils/LOG/log.h"
 
@@ -199,6 +199,7 @@ typedef struct {
   uint64_t rx_count;
   //! timestamp of RX packet
   openair0_timestamp_t rx_timestamp;
+  isac_split_t *isac;
   YUNSDRBoardType BoardType;
 } yunsdr_state_t;
 
@@ -337,6 +338,7 @@ static int trx_yunsdr_start(openair0_device_t *device)
 static int trx_yunsdr_write(openair0_device_t *device, openair0_timestamp_t timestamp, void **buff, int nsamps, int cc, int flags)
 {
   yunsdr_state_t *yunsdr = device->priv;
+  const openair0_timestamp_t requested = timestamp;
   timestamp -= device->openair0_cfg->command_line_sample_advance + device->openair0_cfg->tx_sample_advance;
   const radio_tx_burst_flag_t burst = flags & 0xf;
   const uint32_t trx_flags = burst == TX_BURST_END || burst == TX_BURST_START_AND_END;
@@ -397,6 +399,10 @@ static int trx_yunsdr_write(openair0_device_t *device, openair0_timestamp_t time
     }
   }
 
+  if (yunsdr->isac && cc != yunsdr->tx_num_channels) {
+    LOG_E(HW, "ISAC TX port mismatch: received %d, expected %d\n", cc, yunsdr->tx_num_channels);
+    return -1;
+  }
   int status = yunsdr_write_samples_multiport(yunsdr->dev, (const void **)buff, nsamps, channel_to_mask(cc), timestamp, trx_flags);
   if (status < 0) {
     yunsdr->num_tx_errors++;
@@ -404,6 +410,7 @@ static int trx_yunsdr_write(openair0_device_t *device, openair0_timestamp_t time
     exit(-1);
   }
 
+  isac_split_tx(yunsdr->isac, timestamp, requested, buff[0], cc == 2 ? buff[1] : NULL, nsamps, burst);
   yunsdr->tx_current_ts = timestamp;
   yunsdr->tx_nsamps += nsamps;
   yunsdr->tx_count++;
@@ -499,6 +506,8 @@ static void trx_yunsdr_end(openair0_device_t *device)
   if (!running)
     return;
   running = false;
+  isac_split_stop(yunsdr->isac);
+  yunsdr->isac = NULL;
 
   LOG_I(HW, ">>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>\n");
   for (int i = 0; i < yunsdr->tx_num_channels; i++) {
@@ -728,7 +737,15 @@ int device_init(openair0_device_t *device, openair0_config_t *openair0_cfg)
   char dev_str[128];
   int len = RX_MTU < 30720 ? snprintf(dev_str, sizeof(dev_str), "%s,nsamples_recv_frame:%u", address, RX_MTU)
                            : snprintf(dev_str, sizeof(dev_str), "%s", address);
+  const char *isac_dir = getenv("OAI_ISAC_DIR");
+  const bool physical_pair = strcmp(address, "pcies:0") == 0;
+  bool isac_address = physical_pair || strcmp(address, "pcies:0.0") == 0;
   free(options);
+  if (isac_dir && (!isac_address || (physical_pair && openair0_cfg->clock_source != internal) || (openair0_cfg->tx_num_channels != 1 && openair0_cfg->tx_num_channels != 2) || openair0_cfg->sample_rate != 122880000)) {
+    LOG_E(HW, "ISAC requires pcies:0 (internal) or pcies:0.0, one or two TX and 122.88 MS/s\n");
+    free(yunsdr);
+    return -1;
+  }
   if (len < 0 || (size_t)len >= sizeof(dev_str)) {
     LOG_E(HW, "[yunsdr] Invalid device address\n");
     free(yunsdr);
@@ -882,10 +899,24 @@ int device_init(openair0_device_t *device, openair0_config_t *openair0_cfg)
   uint32_t depth = yunsdr->sample_rate / 100 * sizeof(int) * yunsdr->rx_num_channels;
   yunsdr_set_hwbuf_depth(yunsdr->dev, 0, depth);
 
-  yunsdr_enable_timestamp(yunsdr->dev, 0, 0);
-  sleep(2);
-  yunsdr_enable_timestamp(yunsdr->dev, 0, 1);
-  sleep(2);
+  if (isac_dir) {
+    int ref = openair0_cfg->clock_source == external ? EXTERNAL_REFERENCE : INTERNAL_REFERENCE;
+    PPSModeEnum pps = openair0_cfg->clock_source == gpsdo ? PPS_GPS_EN :
+                      openair0_cfg->clock_source == external ? PPS_EXTERNAL_EN : PPS_INTERNAL_EN;
+    yunsdr->isac = isac_split_start(isac_dir, yunsdr->dev, openair0_cfg->sample_rate, openair0_cfg->tx_freq[0],
+                                   openair0_cfg->rx_bw, ref, pps, physical_pair, yunsdr->tx_num_channels);
+    if (!yunsdr->isac) {
+      LOG_E(HW, "ISAC split receiver initialization failed\n");
+      yunsdr_close_device(yunsdr->dev);
+      free(yunsdr);
+      return -1;
+    }
+  } else {
+    yunsdr_enable_timestamp(yunsdr->dev, 0, 0);
+    sleep(2);
+    yunsdr_enable_timestamp(yunsdr->dev, 0, 1);
+    sleep(2);
+  }
 
   for (int i = 0; i < NCHAN_PER_DEV; i++) {
     int ret = posix_memalign((void **)&cache_buf[i], 4096, BUFFER_SIZE);

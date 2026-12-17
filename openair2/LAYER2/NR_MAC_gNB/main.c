@@ -165,6 +165,7 @@ size_t dump_mac_stats(gNB_MAC_INST *gNB, const nr_cell_sched_t *cell, char *outp
     for (int i = 1; i < cell->dl_bler.harq_round_max; i++)
       output = st_append(output, end, "/%"PRIu64, stats->dl.rounds[i]);
 
+    const int report_mcs = cell->force_dl_schedule && UE->last_dl_prbs ? UE->last_dl_mcs : sched_ctrl->dl_bler_stats.mcs;
     float pucch_snr = nr_mac_get_snr(&sched_ctrl->pucch_pc);
     float pucch_snr_diff = (pucch_snr * 10.0f - sched_ctrl->pucch_pc.target_snrx10) / 10.0f;
     float pucch_rssi = nr_mac_get_rssi(&sched_ctrl->pucch_pc);
@@ -179,8 +180,8 @@ size_t dump_mac_stats(gNB_MAC_INST *gNB, const nr_cell_sched_t *cell, char *outp
                        pucch_rssi,
                        sched_ctrl->dl_bler_stats.bler,
                        UE->current_DL_BWP.mcsTableIdx,
-                       sched_ctrl->dl_bler_stats.mcs,
-                       nr_get_Qm_dl(sched_ctrl->dl_bler_stats.mcs, UE->current_DL_BWP.mcsTableIdx),
+                       report_mcs,
+                       nr_get_Qm_dl(report_mcs, UE->current_DL_BWP.mcsTableIdx),
                        sched_ctrl->dl_cce_fail);
     if (reset_rsrp) {
       stats->num_rsrp_meas = 0;
@@ -216,13 +217,19 @@ size_t dump_mac_stats(gNB_MAC_INST *gNB, const nr_cell_sched_t *cell, char *outp
         rssi,
         sched_ctrl->ul_cce_fail);
 
+    if (cell->force_dl_schedule)
+      output = st_append(output, end,
+                         "UE %04x: ISAC idle_grants %" PRIu64 " last_prbs %u last_mcs %u grant_mbps %.2f sdu_mbps %.3f sdu_bytes %" PRIu64 "\n",
+                         UE->rnti, UE->idle_dl_grants, UE->last_dl_prbs, UE->last_dl_mcs,
+                         UE->dl_thr_ue_display / 1e6, UE->dl_sdu_bps / 1e6, (uint64_t)stats->dl.total_sdu_bytes);
+
     // normally a UE should have at least one LCID, 1 in SA or 4 in NSA/phy-test
     output = st_append(output, end, "UE %04x: LCID ", UE->rnti);
     for (int i = 0; i < seq_arr_size(&sched_ctrl->lc_config); i++) {
       const nr_lc_config_t *c = seq_arr_at(&sched_ctrl->lc_config, i);
       output = st_append(output, end, "%d,", c->lcid);
     }
-    float dl_thr = UE->dl_thr_ue_display / 1e6;
+    float dl_thr = (cell->force_dl_schedule ? UE->dl_sdu_bps : UE->dl_thr_ue_display) / 1e6;
     float ul_thr = UE->ul_thr_ue_display / 1e6;
     output = st_append(output, end, " goodput DL %7.2f UL %7.2f Mbps\n",  dl_thr, ul_thr);
   }
